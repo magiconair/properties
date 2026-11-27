@@ -211,6 +211,41 @@ func TestDecodeArrayDefaults(t *testing.T) {
 	testDecode(t, "", &S{}, out)
 }
 
+func TestDecodeFixedSizeArrays(t *testing.T) {
+	type S struct {
+		S [2]string
+		I [3]int
+		D [2]time.Duration `properties:",default=4s;5s"`
+	}
+	in := `
+	S=a;b
+	I=1;2
+	`
+	out := &S{
+		S: [2]string{"a", "b"},
+		I: [3]int{1, 2, 0},
+		D: [2]time.Duration{4 * time.Second, 5 * time.Second},
+	}
+	testDecode(t, in, &S{I: [3]int{7, 8, 9}}, out)
+}
+
+func TestDecodeFixedSizeArrayTooManyValues(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	p, err := parse("I=1;2;3")
+	if err != nil {
+		t.Fatalf("got %v want nil", err)
+	}
+	v := &S{I: [2]int{7, 8}}
+	if err := p.Decode(v); err == nil {
+		t.Fatal("got nil want error")
+	}
+	if got, want := v.I, [2]int{7, 8}; got != want {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
 func TestDecodeSkipUndef(t *testing.T) {
 	type S struct {
 		p     string `properties:"-"`
