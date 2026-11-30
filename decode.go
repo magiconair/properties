@@ -205,7 +205,7 @@ func dec(p *Properties, key string, def *string, opts map[string]string, v refle
 		}
 		return nil
 
-	case isArray(t):
+	case isArrayOrSlice(t):
 		val, err := value()
 		if err != nil {
 			return err
@@ -279,7 +279,9 @@ func parseTag(tag string) (key string, opts map[string]string) {
 	return key, opts
 }
 
-func isArray(t reflect.Type) bool    { return t.Kind() == reflect.Array || t.Kind() == reflect.Slice }
+func isArrayOrSlice(t reflect.Type) bool {
+	return t.Kind() == reflect.Array || t.Kind() == reflect.Slice
+}
 func isBool(t reflect.Type) bool     { return t.Kind() == reflect.Bool }
 func isDuration(t reflect.Type) bool { return t == reflect.TypeOf(time.Second) }
 func isMap(t reflect.Type) bool      { return t.Kind() == reflect.Map }

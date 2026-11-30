@@ -6,6 +6,7 @@ package properties
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -234,6 +235,34 @@ func TestDecodeFixedSizeArrayTooManyValues(t *testing.T) {
 		I [2]int
 	}
 	p, err := parse("I=1;2;3")
+	if err != nil {
+		t.Fatalf("got %v want nil", err)
+	}
+	v := &S{I: [2]int{7, 8}}
+	err = p.Decode(v)
+	if err == nil {
+		t.Fatal("got nil want error")
+	}
+	if !strings.Contains(err.Error(), "too many values") {
+		t.Fatalf("got %q want a too many values error", err)
+	}
+	if got, want := v.I, [2]int{7, 8}; got != want {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestDecodeFixedSizeArrayEmptyValue(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	testDecode(t, "I=", &S{I: [2]int{7, 8}}, &S{})
+}
+
+func TestDecodeFixedSizeArrayInvalidValue(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	p, err := parse("I=1;x")
 	if err != nil {
 		t.Fatalf("got %v want nil", err)
 	}
