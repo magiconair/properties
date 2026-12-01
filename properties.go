@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -928,8 +929,9 @@ func encodeIso(s string, special string) string {
 			v += escape(r, special)
 		case r < 1<<16: // two byte rune -> unicode literal
 			v += fmt.Sprintf("\\u%04x", r)
-		default: // more than two bytes per rune -> can't encode
-			v += "?"
+		default: // supplementary plane rune -> UTF-16 surrogate pair
+			r1, r2 := utf16.EncodeRune(r)
+			v += fmt.Sprintf("\\u%04x\\u%04x", r1, r2)
 		}
 		pos += w
 	}

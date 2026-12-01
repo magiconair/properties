@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -331,7 +332,16 @@ func (l *lexer) scanUnicodeLiteral() error {
 		return err
 	}
 
-	l.appendRune(rune(r))
+	codeUnit := rune(r)
+	if codeUnit >= 0xD800 && codeUnit <= 0xDBFF && len(l.input)-l.pos >= 6 && l.input[l.pos] == '\\' && l.input[l.pos+1] == 'u' {
+		if low, lowErr := strconv.ParseInt(l.input[l.pos+2:l.pos+6], 16, 0); lowErr == nil && low >= 0xDC00 && low <= 0xDFFF {
+			l.pos += 6
+			l.appendRune(utf16.DecodeRune(codeUnit, rune(low)))
+			return nil
+		}
+	}
+
+	l.appendRune(codeUnit)
 	return nil
 }
 
