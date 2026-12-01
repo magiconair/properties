@@ -1175,3 +1175,26 @@ func mustParse(t *testing.T, s string) *Properties {
 	}
 	return p
 }
+
+func TestNonBMPSurrogatePairRoundTrip(t *testing.T) {
+	// Decoding UTF-16 surrogate pairs in \uXXXX\uYYYY escapes.
+	p, err := LoadString("emoji = \\uD83D\\uDE00\ndeseret = \\ud801\\udc37\n")
+	assert.Equal(t, err, nil)
+	assert.Equal(t, p.MustGet("emoji"), "😀")
+	assert.Equal(t, p.MustGet("deseret"), "𐐷")
+
+	// Writing supplementary plane runes in ISO-8859-1 emits UTF-16 surrogate pairs
+	// and round-trips losslessly through Load(..., ISO_8859_1).
+	orig := NewProperties()
+	_, _, err = orig.Set("k", "😀emoji𐐷")
+	assert.Equal(t, err, nil)
+
+	var buf bytes.Buffer
+	_, err = orig.Write(&buf, ISO_8859_1)
+	assert.Equal(t, err, nil)
+	assert.Equal(t, buf.String(), "k = \\ud83d\\ude00emoji\\ud801\\udc37\n")
+
+	reloaded, err := Load(buf.Bytes(), ISO_8859_1)
+	assert.Equal(t, err, nil)
+	assert.Equal(t, reloaded.MustGet("k"), "😀emoji𐐷")
+}
