@@ -94,7 +94,7 @@ import (
 //	Field map[string]string `properties:"myName"`
 func (p *Properties) Decode(x interface{}) error {
 	t, v := reflect.TypeOf(x), reflect.ValueOf(x)
-	if t.Kind() != reflect.Ptr || v.Elem().Type().Kind() != reflect.Struct {
+	if t == nil || t.Kind() != reflect.Ptr || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return fmt.Errorf("not a pointer to struct: %s", t)
 	}
 	if err := dec(p, "", nil, nil, v); err != nil {
@@ -138,14 +138,16 @@ func dec(p *Properties, key string, def *string, opts map[string]string, v refle
 		case isString(t):
 			v, err = s, nil
 
+		// parse numbers with the size of the field so that values which
+		// do not fit return an error instead of being truncated.
 		case isFloat(t):
-			v, err = strconv.ParseFloat(s, 64)
+			v, err = strconv.ParseFloat(s, t.Bits())
 
 		case isInt(t):
-			v, err = strconv.ParseInt(s, 10, 64)
+			v, err = strconv.ParseInt(s, 10, t.Bits())
 
 		case isUint(t):
-			v, err = strconv.ParseUint(s, 10, 64)
+			v, err = strconv.ParseUint(s, 10, t.Bits())
 
 		default:
 			return reflect.Zero(t), fmt.Errorf("unsupported type %s", t)
