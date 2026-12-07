@@ -1175,3 +1175,57 @@ func mustParse(t *testing.T, s string) *Properties {
 	}
 	return p
 }
+
+func TestFilterFuncAppliesAllFilters(t *testing.T) {
+	p := MustLoadString("public=1\nsecret=2\n")
+	all := func(k, v string) bool { return true }
+	onlyPublic := func(k, v string) bool { return k == "public" }
+	assert.Equal(t, p.FilterFunc(all, onlyPublic).Keys(), []string{"public"})
+	assert.Equal(t, p.FilterFunc(onlyPublic, all).Keys(), []string{"public"})
+}
+
+func TestFilterKeepsExpansionSettings(t *testing.T) {
+	os.Setenv("PROPERTIES_TEST_FILTER_SECRET", "secret")
+	defer os.Unsetenv("PROPERTIES_TEST_FILTER_SECRET")
+
+	p := NewProperties()
+	p.DisableExpansion = true
+	p.MustSet("x", "${PROPERTIES_TEST_FILTER_SECRET}")
+	p.MustSet("y", "${y}")
+
+	q := NewProperties()
+	q.Prefix, q.Postfix = "%{", "}"
+	q.MustSet("x", "1")
+	q.MustSet("y", "%{x}")
+
+	all := func(k, v string) bool { return true }
+	for _, tt := range []struct {
+		name   string
+		filter func(p *Properties) *Properties
+	}{
+		{"Filter", func(p *Properties) *Properties { return mustFilter(p.Filter(".*")) }},
+		{"FilterRegexp", func(p *Properties) *Properties { return p.FilterRegexp(regexp.MustCompile(".*")) }},
+		{"FilterPrefix", func(p *Properties) *Properties { return p.FilterPrefix("") }},
+		{"FilterStripPrefix", func(p *Properties) *Properties { return p.FilterStripPrefix("") }},
+		{"FilterFunc", func(p *Properties) *Properties { return p.FilterFunc(all) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pp := tt.filter(p)
+			assert.Equal(t, pp.DisableExpansion, true)
+			assert.Equal(t, pp.MustGet("x"), "${PROPERTIES_TEST_FILTER_SECRET}")
+			assert.Equal(t, pp.MustGet("y"), "${y}")
+
+			qq := tt.filter(q)
+			assert.Equal(t, qq.Prefix, "%{")
+			assert.Equal(t, qq.Postfix, "}")
+			assert.Equal(t, qq.MustGet("y"), "1")
+		})
+	}
+}
+
+func mustFilter(p *Properties, err error) *Properties {
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
