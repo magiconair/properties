@@ -132,8 +132,9 @@ var errorTests = []struct {
 	{"key\\u123", "invalid unicode literal"},
 
 	// circular references
-	{"key=${key}", `circular reference in:\nkey=\$\{key\}`},
-	{"key1=${key2}\nkey2=${key1}", `circular reference in:\n(key1=\$\{key2\}\nkey2=\$\{key1\}|key2=\$\{key1\}\nkey1=\$\{key2\})`},
+	{"key=${key}", `circular reference in:\nkey\n$`},
+	{"key1=${key2}\nkey2=${key1}", `circular reference in:\n(key1\nkey2|key2\nkey1)\n$`},
+	{"password=s3cr3t${password}", `circular reference in:\npassword\n$`},
 
 	// malformed expressions
 	{"key=${ke", "malformed expression"},
@@ -960,7 +961,7 @@ func TestSetValue(t *testing.T) {
 func TestMustSet(t *testing.T) {
 	input := "key=${key}"
 	p := mustParse(t, input)
-	e := `circular reference in:\nkey=\$\{key\}`
+	e := `circular reference in:\nkey\n`
 	assert.Panic(t, func() { p.MustSet("key", "${key}") }, e)
 }
 
