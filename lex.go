@@ -14,8 +14,8 @@ package properties
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -316,23 +316,54 @@ func (l *lexer) scanEscapeSequence() error {
 
 // scans a unicode literal in the form \uXXXX. We expect to be after the \u.
 func (l *lexer) scanUnicodeLiteral() error {
-	// scan the digits
-	d := make([]rune, 4)
+	if len(l.input)-l.pos < 4 {
+		return fmt.Errorf("invalid unicode literal")
+	}
+	r, ok := parseHex4(l.input[l.pos : l.pos+4])
+	if !ok {
+		return fmt.Errorf("invalid unicode literal")
+	}
 	for i := 0; i < 4; i++ {
-		d[i] = l.next()
-		if d[i] == eof || !strings.ContainsRune("0123456789abcdefABCDEF", d[i]) {
-			return fmt.Errorf("invalid unicode literal")
+		l.next()
+	}
+
+	if utf16.IsSurrogate(r) && len(l.input)-l.pos >= 6 && l.input[l.pos:l.pos+2] == "\\u" {
+		if low, ok := parseHex4(l.input[l.pos+2 : l.pos+6]); ok {
+			if combined := utf16.DecodeRune(r, low); combined != utf8.RuneError {
+				for i := 0; i < 6; i++ {
+					l.next()
+				}
+				l.appendRune(combined)
+				return nil
+			}
 		}
 	}
 
-	// decode the digits into a rune
-	r, err := strconv.ParseInt(string(d), 16, 0)
-	if err != nil {
-		return err
-	}
-
-	l.appendRune(rune(r))
+	l.appendRune(r)
 	return nil
+}
+
+// parseHex4 parses four ASCII hexadecimal digits into a rune.
+func parseHex4(s string) (rune, bool) {
+	if len(s) != 4 {
+		return 0, false
+	}
+	var r rune
+	for i := 0; i < 4; i++ {
+		var d rune
+		switch c := s[i]; {
+		case '0' <= c && c <= '9':
+			d = rune(c - '0')
+		case 'a' <= c && c <= 'f':
+			d = rune(c-'a') + 10
+		case 'A' <= c && c <= 'F':
+			d = rune(c-'A') + 10
+		default:
+			return 0, false
+		}
+		r = r<<4 | d
+	}
+	return r, true
 }
 
 // decodeEscapedCharacter returns the unescaped rune. We expect to be after the escape character.
