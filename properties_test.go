@@ -132,8 +132,9 @@ var errorTests = []struct {
 	{"key\\u123", "invalid unicode literal"},
 
 	// circular references
-	{"key=${key}", `circular reference in:\nkey=\$\{key\}`},
-	{"key1=${key2}\nkey2=${key1}", `circular reference in:\n(key1=\$\{key2\}\nkey2=\$\{key1\}|key2=\$\{key1\}\nkey1=\$\{key2\})`},
+	{"key=${key}", `circular reference in:\nkey\n$`},
+	{"key1=${key2}\nkey2=${key1}", `circular reference in:\n(key1\nkey2|key2\nkey1)\n$`},
+	{"password=s3cr3t${password}", `circular reference in:\npassword\n$`},
 
 	// malformed expressions
 	{"key=${ke", "malformed expression"},
@@ -565,6 +566,53 @@ func TestVeryDeep(t *testing.T) {
 	assert.Equal(t, strings.Contains(err.Error(), "expansion too deep"), true)
 }
 
+// doublingChain returns a file where every key references the previous
+// key twice, so the expanded value doubles with every level.
+func doublingChain(first string, levels int) string {
+	input := "a0=" + first + "\n"
+	for i := 1; i <= levels; i++ {
+		input += fmt.Sprintf("a%d=${a%d}${a%d}\n", i, i-1, i-1)
+	}
+	return input
+}
+
+func TestExpansionTooLarge(t *testing.T) {
+	tests := []struct {
+		name  string
+		first string
+	}{
+		{"growing value", "x"},
+		{"empty value", ""}, // no growth, but exponential number of substitutions
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			start := time.Now()
+			_, err := Load([]byte(doublingChain(tt.first, 40)), UTF8)
+			assert.Equal(t, err != nil, true, "want error")
+			assert.Equal(t, strings.Contains(err.Error(), "expansion too large"), true)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("expansion took %v", d)
+			}
+		})
+	}
+}
+
+func TestExpansionTooLargeOnGet(t *testing.T) {
+	p := NewProperties()
+	p.DisableExpansion = true
+	assert.Equal(t, p.Load([]byte(doublingChain("x", 40)), UTF8), nil)
+	p.DisableExpansion = false
+	_, err := p.expand("x", "${a40}")
+	assert.Equal(t, err != nil, true, "want error")
+	assert.Equal(t, strings.Contains(err.Error(), "expansion too large"), true)
+}
+
+func TestExpansionWithinLimit(t *testing.T) {
+	// 2^16 = 64 KiB value, well within the limit
+	p := MustLoadString(doublingChain("x", 16))
+	assert.Equal(t, p.MustGetString("a16"), strings.Repeat("x", 1<<16))
+}
+
 func TestDisableExpansion(t *testing.T) {
 	input := "key=value\nkey2=${key}"
 	p := mustParse(t, input)
@@ -913,7 +961,7 @@ func TestSetValue(t *testing.T) {
 func TestMustSet(t *testing.T) {
 	input := "key=${key}"
 	p := mustParse(t, input)
-	e := `circular reference in:\nkey=\$\{key\}`
+	e := `circular reference in:\nkey\n`
 	assert.Panic(t, func() { p.MustSet("key", "${key}") }, e)
 }
 
@@ -1197,4 +1245,58 @@ func TestNonBMPSurrogatePairRoundTrip(t *testing.T) {
 	reloaded, err := Load(buf.Bytes(), ISO_8859_1)
 	assert.Equal(t, err, nil)
 	assert.Equal(t, reloaded.MustGet("k"), "😀emoji𐐷")
+}
+
+func TestFilterFuncAppliesAllFilters(t *testing.T) {
+	p := MustLoadString("public=1\nsecret=2\n")
+	all := func(k, v string) bool { return true }
+	onlyPublic := func(k, v string) bool { return k == "public" }
+	assert.Equal(t, p.FilterFunc(all, onlyPublic).Keys(), []string{"public"})
+	assert.Equal(t, p.FilterFunc(onlyPublic, all).Keys(), []string{"public"})
+}
+
+func TestFilterKeepsExpansionSettings(t *testing.T) {
+	os.Setenv("PROPERTIES_TEST_FILTER_SECRET", "secret")
+	defer os.Unsetenv("PROPERTIES_TEST_FILTER_SECRET")
+
+	p := NewProperties()
+	p.DisableExpansion = true
+	p.MustSet("x", "${PROPERTIES_TEST_FILTER_SECRET}")
+	p.MustSet("y", "${y}")
+
+	q := NewProperties()
+	q.Prefix, q.Postfix = "%{", "}"
+	q.MustSet("x", "1")
+	q.MustSet("y", "%{x}")
+
+	all := func(k, v string) bool { return true }
+	for _, tt := range []struct {
+		name   string
+		filter func(p *Properties) *Properties
+	}{
+		{"Filter", func(p *Properties) *Properties { return mustFilter(p.Filter(".*")) }},
+		{"FilterRegexp", func(p *Properties) *Properties { return p.FilterRegexp(regexp.MustCompile(".*")) }},
+		{"FilterPrefix", func(p *Properties) *Properties { return p.FilterPrefix("") }},
+		{"FilterStripPrefix", func(p *Properties) *Properties { return p.FilterStripPrefix("") }},
+		{"FilterFunc", func(p *Properties) *Properties { return p.FilterFunc(all) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pp := tt.filter(p)
+			assert.Equal(t, pp.DisableExpansion, true)
+			assert.Equal(t, pp.MustGet("x"), "${PROPERTIES_TEST_FILTER_SECRET}")
+			assert.Equal(t, pp.MustGet("y"), "${y}")
+
+			qq := tt.filter(q)
+			assert.Equal(t, qq.Prefix, "%{")
+			assert.Equal(t, qq.Postfix, "}")
+			assert.Equal(t, qq.MustGet("y"), "1")
+		})
+	}
+}
+
+func mustFilter(p *Properties, err error) *Properties {
+	if err != nil {
+		panic(err)
+	}
+	return p
 }

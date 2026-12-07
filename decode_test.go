@@ -6,6 +6,7 @@ package properties
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -211,6 +212,69 @@ func TestDecodeArrayDefaults(t *testing.T) {
 	testDecode(t, "", &S{}, out)
 }
 
+func TestDecodeFixedSizeArrays(t *testing.T) {
+	type S struct {
+		S [2]string
+		I [3]int
+		D [2]time.Duration `properties:",default=4s;5s"`
+	}
+	in := `
+	S=a;b
+	I=1;2
+	`
+	out := &S{
+		S: [2]string{"a", "b"},
+		I: [3]int{1, 2, 0},
+		D: [2]time.Duration{4 * time.Second, 5 * time.Second},
+	}
+	testDecode(t, in, &S{I: [3]int{7, 8, 9}}, out)
+}
+
+func TestDecodeFixedSizeArrayTooManyValues(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	p, err := parse("I=1;2;3")
+	if err != nil {
+		t.Fatalf("got %v want nil", err)
+	}
+	v := &S{I: [2]int{7, 8}}
+	err = p.Decode(v)
+	if err == nil {
+		t.Fatal("got nil want error")
+	}
+	if !strings.Contains(err.Error(), "too many values") {
+		t.Fatalf("got %q want a too many values error", err)
+	}
+	if got, want := v.I, [2]int{7, 8}; got != want {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestDecodeFixedSizeArrayEmptyValue(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	testDecode(t, "I=", &S{I: [2]int{7, 8}}, &S{})
+}
+
+func TestDecodeFixedSizeArrayInvalidValue(t *testing.T) {
+	type S struct {
+		I [2]int
+	}
+	p, err := parse("I=1;x")
+	if err != nil {
+		t.Fatalf("got %v want nil", err)
+	}
+	v := &S{I: [2]int{7, 8}}
+	if err := p.Decode(v); err == nil {
+		t.Fatal("got nil want error")
+	}
+	if got, want := v.I, [2]int{7, 8}; got != want {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
 func TestDecodeSkipUndef(t *testing.T) {
 	type S struct {
 		p     string `properties:"-"`
@@ -297,4 +361,51 @@ func tm(t *testing.T, layout, s string) time.Time {
 		t.Fatalf("got %v want nil", err)
 	}
 	return tm
+}
+
+func TestDecodeNumberOutOfRange(t *testing.T) {
+	type S struct {
+		I8  int8
+		I16 int16
+		U8  uint8
+		U32 uint32
+		F32 float32
+		A   []int8
+	}
+	tests := []string{
+		"I8=128", "I8=-129", "I16=32768", "U8=256", "U32=4294967296",
+		"F32=1e39", "A=1;300",
+	}
+	for _, input := range tests {
+		t.Run(input, func(t *testing.T) {
+			p, err := parse(input)
+			if err != nil {
+				t.Fatalf("got %v want nil", err)
+			}
+			var s S
+			if err := p.Decode(&s); err == nil {
+				t.Fatalf("got nil want error, decoded %+v", s)
+			}
+		})
+	}
+}
+
+func TestDecodeNumberLimits(t *testing.T) {
+	type S struct {
+		I8  int8
+		U8  uint8
+		I16 int16
+	}
+	testDecode(t, "I8=-128\nU8=255\nI16=32767", &S{}, &S{I8: -128, U8: 255, I16: 32767})
+}
+
+func TestDecodeInvalidTarget(t *testing.T) {
+	type S struct{ A string }
+	var nilPtr *S
+	p := MustLoadString("A=1")
+	for _, x := range []interface{}{nil, nilPtr, S{}, new(int)} {
+		if err := p.Decode(x); err == nil {
+			t.Fatalf("Decode(%#v): got nil want error", x)
+		}
+	}
 }
