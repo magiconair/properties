@@ -565,6 +565,53 @@ func TestVeryDeep(t *testing.T) {
 	assert.Equal(t, strings.Contains(err.Error(), "expansion too deep"), true)
 }
 
+// doublingChain returns a file where every key references the previous
+// key twice, so the expanded value doubles with every level.
+func doublingChain(first string, levels int) string {
+	input := "a0=" + first + "\n"
+	for i := 1; i <= levels; i++ {
+		input += fmt.Sprintf("a%d=${a%d}${a%d}\n", i, i-1, i-1)
+	}
+	return input
+}
+
+func TestExpansionTooLarge(t *testing.T) {
+	tests := []struct {
+		name  string
+		first string
+	}{
+		{"growing value", "x"},
+		{"empty value", ""}, // no growth, but exponential number of substitutions
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			start := time.Now()
+			_, err := Load([]byte(doublingChain(tt.first, 40)), UTF8)
+			assert.Equal(t, err != nil, true, "want error")
+			assert.Equal(t, strings.Contains(err.Error(), "expansion too large"), true)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Fatalf("expansion took %v", d)
+			}
+		})
+	}
+}
+
+func TestExpansionTooLargeOnGet(t *testing.T) {
+	p := NewProperties()
+	p.DisableExpansion = true
+	assert.Equal(t, p.Load([]byte(doublingChain("x", 40)), UTF8), nil)
+	p.DisableExpansion = false
+	_, err := p.expand("x", "${a40}")
+	assert.Equal(t, err != nil, true, "want error")
+	assert.Equal(t, strings.Contains(err.Error(), "expansion too large"), true)
+}
+
+func TestExpansionWithinLimit(t *testing.T) {
+	// 2^16 = 64 KiB value, well within the limit
+	p := MustLoadString(doublingChain("x", 16))
+	assert.Equal(t, p.MustGetString("a16"), strings.Repeat("x", 1<<16))
+}
+
 func TestDisableExpansion(t *testing.T) {
 	input := "key=value\nkey2=${key}"
 	p := mustParse(t, input)

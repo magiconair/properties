@@ -24,6 +24,15 @@ import (
 
 const maxExpansionDepth = 64
 
+// maxExpansionWork limits the work for expanding a value, or all values
+// during Load, so that a small input which references other keys many
+// times cannot use unbounded CPU and memory. Every substitution costs the
+// length of the resulting string plus expansionCost.
+const maxExpansionWork = 64 << 20
+
+// expansionCost is the fixed cost of a single substitution.
+const expansionCost = 64
+
 // ErrorHandlerFunc defines the type of function which handles failures
 // of the MustXXX() functions. An error handler function must exit
 // the application after handling the error.
@@ -834,8 +843,9 @@ func (p *Properties) Merge(other *Properties) {
 // check expands all values and returns an error if a circular reference or
 // a malformed expression was found.
 func (p *Properties) check() error {
+	work := maxExpansionWork
 	for key, value := range p.m {
-		if _, err := p.expand(key, value); err != nil {
+		if _, err := p.expandWork(key, value, &work); err != nil {
 			return err
 		}
 	}
@@ -843,18 +853,26 @@ func (p *Properties) check() error {
 }
 
 func (p *Properties) expand(key, input string) (string, error) {
+	work := maxExpansionWork
+	return p.expandWork(key, input, &work)
+}
+
+// expandWork expands input and subtracts the work from the given budget.
+func (p *Properties) expandWork(key, input string, work *int) (string, error) {
 	// no pre/postfix -> nothing to expand
 	if p.Prefix == "" && p.Postfix == "" {
 		return input, nil
 	}
 
-	return expand(input, []string{key}, p.Prefix, p.Postfix, p.m)
+	return expand(input, []string{key}, p.Prefix, p.Postfix, p.m, work)
 }
 
 // expand recursively expands expressions of '(prefix)key(postfix)' to their corresponding values.
 // The function keeps track of the keys that were already expanded and stops if it
 // detects a circular reference or a malformed expression of the form '(prefix)key'.
-func expand(s string, keys []string, prefix, postfix string, values map[string]string) (string, error) {
+// The work budget is shared by all recursive calls and the function stops
+// with an error when it is exhausted.
+func expand(s string, keys []string, prefix, postfix string, values map[string]string, work *int) (string, error) {
 	if len(keys) > maxExpansionDepth {
 		return "", fmt.Errorf("expansion too deep")
 	}
@@ -891,9 +909,13 @@ func expand(s string, keys []string, prefix, postfix string, values map[string]s
 		if !ok {
 			val = os.Getenv(key)
 		}
-		new_val, err := expand(val, append(keys, key), prefix, postfix, values)
+		new_val, err := expand(val, append(keys, key), prefix, postfix, values, work)
 		if err != nil {
 			return "", err
+		}
+		*work -= len(s) - (end + 1 - start) + len(new_val) + expansionCost
+		if *work < 0 {
+			return "", fmt.Errorf("expansion too large")
 		}
 		s = s[:start] + new_val + s[end+1:]
 	}
