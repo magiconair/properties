@@ -870,8 +870,9 @@ func expand(s string, keys []string, prefix, postfix string, values map[string]s
 			if key == k {
 				var b bytes.Buffer
 				b.WriteString("circular reference in:\n")
+				// only list the keys since the values may contain secrets
 				for _, k1 := range keys {
-					fmt.Fprintf(&b, "%s=%s\n", k1, values[k1])
+					fmt.Fprintf(&b, "%s\n", k1)
 				}
 				return "", fmt.Errorf("%s", b.String())
 			}
