@@ -564,7 +564,7 @@ func (p *Properties) Filter(pattern string) (*Properties, error) {
 // FilterRegexp returns a new properties object which contains all properties
 // for which the key matches the regular expression.
 func (p *Properties) FilterRegexp(re *regexp.Regexp) *Properties {
-	pp := NewProperties()
+	pp := p.newFiltered()
 	for _, k := range p.k {
 		if re.MatchString(k) {
 			// TODO(fs): we are ignoring the error which flags a circular reference.
@@ -578,7 +578,7 @@ func (p *Properties) FilterRegexp(re *regexp.Regexp) *Properties {
 // FilterPrefix returns a new properties object with a subset of all keys
 // with the given prefix.
 func (p *Properties) FilterPrefix(prefix string) *Properties {
-	pp := NewProperties()
+	pp := p.newFiltered()
 	for _, k := range p.k {
 		if strings.HasPrefix(k, prefix) {
 			// TODO(fs): we are ignoring the error which flags a circular reference.
@@ -592,7 +592,7 @@ func (p *Properties) FilterPrefix(prefix string) *Properties {
 // FilterStripPrefix returns a new properties object with a subset of all keys
 // with the given prefix and the prefix removed from the keys.
 func (p *Properties) FilterStripPrefix(prefix string) *Properties {
-	pp := NewProperties()
+	pp := p.newFiltered()
 	n := len(prefix)
 	for _, k := range p.k {
 		if len(k) > len(prefix) && strings.HasPrefix(k, prefix) {
@@ -776,16 +776,26 @@ func (p *Properties) Map() map[string]string {
 
 // FilterFunc returns a copy of the properties which includes the values which passed all filters.
 func (p *Properties) FilterFunc(filters ...func(k, v string) bool) *Properties {
-	pp := NewProperties()
+	pp := p.newFiltered()
 outer:
 	for k, v := range p.m {
 		for _, f := range filters {
 			if !f(k, v) {
 				continue outer
 			}
-			pp.Set(k, v)
 		}
+		pp.Set(k, v)
 	}
+	return pp
+}
+
+// newFiltered returns an empty properties object for the result of a
+// filter function with the same expansion settings as p.
+func (p *Properties) newFiltered() *Properties {
+	pp := NewProperties()
+	pp.Prefix = p.Prefix
+	pp.Postfix = p.Postfix
+	pp.DisableExpansion = p.DisableExpansion
 	return pp
 }
 
