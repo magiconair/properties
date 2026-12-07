@@ -73,6 +73,13 @@ var complexTests = [][]string{
 	{"k\\u2318ey = value", "k⌘ey", "value"},
 	{"key = value\\u2318", "key", "value⌘"},
 	{"key = valu\\u2318e", "key", "valu⌘e"},
+	{"key\\uD83D\\uDE00 = value", "key😀", "value"},
+	{"key = value\\uD83D\\uDE00", "key", "value😀"},
+	{"key = \\ud801\\udc37", "key", "𐐷"},
+	{"key = \\uD83D", "key", "\uFFFD"},
+	{"key = \\uD83D\\u0041", "key", "\uFFFDA"},
+	{"key = \\uDE00\\uD83D", "key", "\uFFFD\uFFFD"},
+	{"key = \\uD83D\\uD83D\\uDE00", "key", "\uFFFD😀"},
 
 	// multiline values
 	{"key = valueA,\\\n    valueB", "key", "valueA,valueB"},   // SPACE indent
@@ -130,6 +137,9 @@ var errorTests = []struct {
 	{"key\\u123 = value", "invalid unicode literal"},
 	{"key\\u123g = value", "invalid unicode literal"},
 	{"key\\u123", "invalid unicode literal"},
+	{"key = \\uD83D\\uDE0", "invalid unicode literal"},
+	{"key\\uD83D\\uDE0 = value", "invalid unicode literal"},
+	{"key = \\uD83D\\u+de0", "invalid unicode literal"},
 
 	// circular references
 	{"key=${key}", `circular reference in:\nkey\n$`},
@@ -151,6 +161,9 @@ var writeTests = []struct {
 	{"key = \\ value", "key = \\ value\n", "ISO-8859-1"},
 	{"key = value \\\n   continued", "key = value continued\n", "ISO-8859-1"},
 	{"key⌘ = value", "key\\u2318 = value\n", "ISO-8859-1"},
+	{"key😀 = value😀", "key\\ud83d\\ude00 = value\\ud83d\\ude00\n", "ISO-8859-1"},
+	{"key = 𐐷", "key = \\ud801\\udc37\n", "ISO-8859-1"},
+	{"key = \\uD83D\\uDE00", "key = \\ud83d\\ude00\n", "ISO-8859-1"},
 	{"ke\\ \\:y = value", "ke\\ \\:y = value\n", "ISO-8859-1"},
 	{"ke\\\\y = val\\\\ue", "ke\\\\y = val\\\\ue\n", "ISO-8859-1"},
 	{"ke\\=y = value", "ke\\=y = value\n", "ISO-8859-1"},
@@ -160,6 +173,7 @@ var writeTests = []struct {
 	{"key = \\ value", "key = \\ value\n", "UTF-8"},
 	{"key = value \\\n   continued", "key = value continued\n", "UTF-8"},
 	{"key⌘ = value⌘", "key⌘ = value⌘\n", "UTF-8"},
+	{"key😀 = value😀", "key😀 = value😀\n", "UTF-8"},
 	{"ke\\ \\:y = value", "ke\\ \\:y = value\n", "UTF-8"},
 	{"ke\\\\y = val\\\\ue", "ke\\\\y = val\\\\ue\n", "UTF-8"},
 	{"ke\\=y = value", "ke\\=y = value\n", "UTF-8"},
@@ -1222,29 +1236,6 @@ func mustParse(t *testing.T, s string) *Properties {
 		t.Fatalf("parse failed with %s", err)
 	}
 	return p
-}
-
-func TestNonBMPSurrogatePairRoundTrip(t *testing.T) {
-	// Decoding UTF-16 surrogate pairs in \uXXXX\uYYYY escapes.
-	p, err := LoadString("emoji = \\uD83D\\uDE00\ndeseret = \\ud801\\udc37\n")
-	assert.Equal(t, err, nil)
-	assert.Equal(t, p.MustGet("emoji"), "😀")
-	assert.Equal(t, p.MustGet("deseret"), "𐐷")
-
-	// Writing supplementary plane runes in ISO-8859-1 emits UTF-16 surrogate pairs
-	// and round-trips losslessly through Load(..., ISO_8859_1).
-	orig := NewProperties()
-	_, _, err = orig.Set("k", "😀emoji𐐷")
-	assert.Equal(t, err, nil)
-
-	var buf bytes.Buffer
-	_, err = orig.Write(&buf, ISO_8859_1)
-	assert.Equal(t, err, nil)
-	assert.Equal(t, buf.String(), "k = \\ud83d\\ude00emoji\\ud801\\udc37\n")
-
-	reloaded, err := Load(buf.Bytes(), ISO_8859_1)
-	assert.Equal(t, err, nil)
-	assert.Equal(t, reloaded.MustGet("k"), "😀emoji𐐷")
 }
 
 func TestFilterFuncAppliesAllFilters(t *testing.T) {
