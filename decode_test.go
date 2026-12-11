@@ -409,3 +409,170 @@ func TestDecodeInvalidTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodePointers(t *testing.T) {
+	type A struct {
+		S string
+	}
+	type S struct {
+		I  *int
+		D  *int `properties:",default=2"`
+		P  *int
+		T  *time.Time
+		A  *A
+		M  map[string]*int
+		NS *string `properties:"-"`
+	}
+	in := `
+	I=1
+	P=3
+	T=2015-01-02T12:34:56Z
+	A.S=abc
+	M.x=4
+	`
+	i, d, p, x := 1, 2, 3, 4
+	tt := tm(t, time.RFC3339, "2015-01-02T12:34:56Z")
+	out := &S{I: &i, D: &d, P: &p, T: &tt, A: &A{S: "abc"}, M: map[string]*int{"x": &x}}
+	v := &S{P: new(int)}
+	pp := v.P
+	testDecode(t, in, v, out)
+	if v.P != pp {
+		t.Fatal("initialized pointer was replaced")
+	}
+}
+
+func TestDecodeNilPointerError(t *testing.T) {
+	type S struct {
+		I *int
+	}
+	tests := []struct {
+		name, in, err string
+	}{
+		{"missing key", "", "missing required key I"},
+		{"empty value", "I=", `parsing "": invalid syntax`},
+		{"invalid value", "I=x", `parsing "x": invalid syntax`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := parse(tt.in)
+			if err != nil {
+				t.Fatalf("got %v want nil", err)
+			}
+			v := &S{}
+			err = p.Decode(v)
+			if err == nil {
+				t.Fatal("got nil want error")
+			}
+			if !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("got %q want an error containing %q", err, tt.err)
+			}
+			if v.I != nil {
+				t.Fatalf("got %v want nil", *v.I)
+			}
+		})
+	}
+}
+
+func TestDecodeNilStructPointerError(t *testing.T) {
+	type A struct {
+		I int
+	}
+	type S struct {
+		A *A
+	}
+	tests := []struct {
+		name, in, err string
+	}{
+		{"missing key", "A.J=1", "missing required key A.I"},
+		{"invalid value", "A.I=x", `parsing "x": invalid syntax`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := parse(tt.in)
+			if err != nil {
+				t.Fatalf("got %v want nil", err)
+			}
+			v := &S{}
+			err = p.Decode(v)
+			if err == nil {
+				t.Fatal("got nil want error")
+			}
+			if !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("got %q want an error containing %q", err, tt.err)
+			}
+			if v.A != nil {
+				t.Fatalf("got %+v want nil", *v.A)
+			}
+		})
+	}
+}
+
+type decodePtrCycle *decodePtrCycle
+
+type decodePtrCycleA *decodePtrCycleB
+
+type decodePtrCycleB *decodePtrCycleA
+
+func TestDecodePointerTypeCycle(t *testing.T) {
+	for _, v := range []interface{}{
+		&struct{ P decodePtrCycle }{},
+		&struct{ P decodePtrCycleA }{},
+	} {
+		p, err := parse("P=1")
+		if err != nil {
+			t.Fatalf("got %v want nil", err)
+		}
+		err = p.Decode(v)
+		if err == nil {
+			t.Fatalf("%T: got nil want error", v)
+		}
+		if !strings.Contains(err.Error(), "unsupported type") {
+			t.Fatalf("%T: got %q want an unsupported type error", v, err)
+		}
+	}
+}
+
+func TestDecodeMultiLevelPointers(t *testing.T) {
+	type A struct {
+		S string
+	}
+	type S struct {
+		I **int
+		A **A
+		N **A
+	}
+	i := 1
+	pi := &i
+	a := &A{S: "abc"}
+	testDecode(t, "I=1\nA.S=abc", &S{}, &S{I: &pi, A: &a})
+}
+
+type decodeNode struct {
+	Name string `properties:",default=x"`
+	Next *decodeNode
+	Peer *decodePeer
+}
+
+type decodePeer struct {
+	Node *decodeNode
+}
+
+func TestDecodeRecursivePointers(t *testing.T) {
+	type S struct {
+		Root  *decodeNode
+		Empty *decodeNode
+	}
+	in := `
+	Root.Name=a
+	Root.Next.Name=b
+	Root.Peer.Node.Name=c
+	`
+	out := &S{
+		Root: &decodeNode{
+			Name: "a",
+			Next: &decodeNode{Name: "b"},
+			Peer: &decodePeer{Node: &decodeNode{Name: "c"}},
+		},
+	}
+	testDecode(t, in, &S{}, out)
+}

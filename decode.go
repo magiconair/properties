@@ -42,6 +42,11 @@ import (
 // Default values are not supported in the field's tag. Specify them on the
 // fields of the inner struct instead.
 //
+// Pointer fields are decoded as the type they point to. A nil pointer is set
+// to a newly allocated value after the value has been decoded. A nil pointer
+// chain ending in a struct other than time.Time stays nil unless a key
+// starts with the struct's dotted prefix and has a nonempty suffix.
+//
 // Map fields must have a key of type string and are decoded recursively by
 // using the field's name plus ".' as prefix and the next element of the key
 // name as map key. The prefix (without dot) can be overridden in the field's
@@ -186,7 +191,25 @@ func dec(p *Properties, key string, def *string, opts map[string]string, v refle
 		v.Set(val)
 
 	case isPtr(t):
-		return dec(p, key, def, opts, v.Elem())
+		if !v.IsNil() {
+			return dec(p, key, def, opts, v.Elem())
+		}
+		et := t.Elem()
+		for seen := map[reflect.Type]bool{t: true}; isPtr(et); et = et.Elem() {
+			if seen[et] {
+				return fmt.Errorf("unsupported type %s", t)
+			}
+			seen[et] = true
+		}
+		// without a child key, recursive struct types would keep allocating.
+		if isStruct(et) && !isTime(et) && !hasChildKey(p, key) {
+			return nil
+		}
+		pv := reflect.New(t.Elem())
+		if err := dec(p, key, def, opts, pv.Elem()); err != nil {
+			return err
+		}
+		v.Set(pv)
 
 	case isStruct(t):
 		for i := 0; i < v.NumField(); i++ {
@@ -248,6 +271,17 @@ func dec(p *Properties, key string, def *string, opts map[string]string, v refle
 		return fmt.Errorf("unsupported type %s", t)
 	}
 	return nil
+}
+
+// hasChildKey returns true if p has a key of the form key.name.
+func hasChildKey(p *Properties, key string) bool {
+	prefix := key + "."
+	for k := range p.m {
+		if len(k) > len(prefix) && strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // split splits a string on sep, trims whitespace of elements
