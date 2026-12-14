@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -267,7 +269,9 @@ func lexValue(l *lexer) stateFn {
 		switch r := l.next(); {
 		case isEscape(r):
 			if isEOL(l.peek()) {
-				l.next()
+				if l.next() == '\r' && l.peek() == '\n' {
+					l.next()
+				}
 				l.acceptRun(whitespace)
 			} else {
 				err := l.scanEscapeSequence()
@@ -329,6 +333,31 @@ func (l *lexer) scanUnicodeLiteral() error {
 	r, err := strconv.ParseInt(string(d), 16, 0)
 	if err != nil {
 		return err
+	}
+
+	// combine a UTF-16 surrogate pair written as two \u escapes
+	if utf16.IsSurrogate(rune(r)) && l.peek() == '\\' {
+		save := l.pos
+		l.next()
+		if l.next() == 'u' {
+			d2 := make([]rune, 4)
+			ok := true
+			for i := range d2 {
+				d2[i] = l.next()
+				if d2[i] == eof || !strings.ContainsRune("0123456789abcdefABCDEF", d2[i]) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				r2, _ := strconv.ParseInt(string(d2), 16, 0)
+				if c := utf16.DecodeRune(rune(r), rune(r2)); c != unicode.ReplacementChar {
+					l.appendRune(c)
+					return nil
+				}
+			}
+		}
+		l.pos = save
 	}
 
 	l.appendRune(rune(r))
