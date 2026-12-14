@@ -32,7 +32,7 @@ func TestEncoding(t *testing.T) {
 func TestLoadStringErrorDoesNotLeakGoroutines(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for i := 0; i < 100; i++ {
-		for _, s := range []string{"=", `key = \u12`} {
+		for _, s := range []string{"=", "a=b\n=c\nd=e"} {
 			_, err := LoadString(s)
 			assert.Equal(t, err != nil, true, s)
 		}
