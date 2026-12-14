@@ -46,6 +46,20 @@ func TestLoadStringErrorDoesNotLeakGoroutines(t *testing.T) {
 	}
 }
 
+func TestLoadStringMissingKeyError(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"=", "properties: Line 1: missing key"},
+		{"a=b\n=c", "properties: Line 2: missing key"},
+	}
+	for _, tt := range tests {
+		_, err := LoadString(tt.input)
+		if err == nil {
+			t.Fatalf("%q: got nil error", tt.input)
+		}
+		assert.Equal(t, err.Error(), tt.want, tt.input)
+	}
+}
+
 func TestLoadFailsWithNotExistingFile(t *testing.T) {
 	_, err := LoadFile("doesnotexist.properties", ISO_8859_1)
 	assert.Equal(t, err != nil, true, "")

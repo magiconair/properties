@@ -77,6 +77,9 @@ func (p *parser) expectOneOf(expected ...itemType) (token item) {
 }
 
 func (p *parser) unexpected(token item) {
+	if token.typ == itemValue {
+		p.errorf("missing key")
+	}
 	p.errorf(token.String())
 }
 
