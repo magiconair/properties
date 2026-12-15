@@ -984,6 +984,37 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+func TestWriteLatin1RoundTrip(t *testing.T) {
+	const key = "café"
+	const value = "\u00a0olé €\t"
+	p := NewProperties()
+	p.MustSet(key, value)
+	for _, tc := range []struct {
+		name string
+		enc  Encoding
+		want string
+	}{
+		{name: "Latin-1", enc: ISO_8859_1, want: "caf\xe9 = \xa0ol\xe9 \\u20ac\\t\n"},
+		{name: "UTF-8", enc: UTF8, want: "café = \u00a0olé €\\t\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			n, err := p.Write(&buf, tc.enc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, buf.String(), tc.want)
+			assert.Equal(t, n, len(tc.want))
+
+			loaded, err := Load(buf.Bytes(), tc.enc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.Equal(t, loaded.GetString(key, ""), value)
+		})
+	}
+}
+
 func TestWriteEscapesCommentMarkersInKey(t *testing.T) {
 	// A key that starts with a comment marker is read back as a comment, so
 	// the marker has to be escaped.
