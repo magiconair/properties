@@ -15,6 +15,7 @@ type parser struct {
 
 func parse(input string) (properties *Properties, err error) {
 	p := &parser{lex: lex(input)}
+	defer p.drain()
 	defer p.recover(&err)
 
 	properties = NewProperties()
@@ -54,6 +55,11 @@ done:
 	return properties, nil
 }
 
+func (p *parser) drain() {
+	for range p.lex.items {
+	}
+}
+
 func (p *parser) errorf(format string, args ...interface{}) {
 	format = fmt.Sprintf("properties: Line %d: %s", p.lex.lineNumber(), format)
 	panic(fmt.Errorf(format, args...))
@@ -71,6 +77,9 @@ func (p *parser) expectOneOf(expected ...itemType) (token item) {
 }
 
 func (p *parser) unexpected(token item) {
+	if token.typ == itemValue {
+		p.errorf("missing key")
+	}
 	p.errorf(token.String())
 }
 

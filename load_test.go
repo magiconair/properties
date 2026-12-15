@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/magiconair/properties/assert"
 )
@@ -24,6 +26,37 @@ func TestEncoding(t *testing.T) {
 	}
 	if got, want := ISO_8859_1, Encoding(2); got != want {
 		t.Fatalf("got encoding %d want %d", got, want)
+	}
+}
+
+func TestLoadStringErrorDoesNotLeakGoroutines(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for i := 0; i < 100; i++ {
+		for _, s := range []string{"=", "a=b\n=c\nd=e"} {
+			_, err := LoadString(s)
+			assert.Equal(t, err != nil, true, s)
+		}
+	}
+	deadline := time.Now().Add(time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := runtime.NumGoroutine(); got > before {
+		t.Fatalf("got %d goroutines want at most %d", got, before)
+	}
+}
+
+func TestLoadStringMissingKeyError(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"=", "properties: Line 1: missing key"},
+		{"a=b\n=c", "properties: Line 2: missing key"},
+	}
+	for _, tt := range tests {
+		_, err := LoadString(tt.input)
+		if err == nil {
+			t.Fatalf("%q: got nil error", tt.input)
+		}
+		assert.Equal(t, err.Error(), tt.want, tt.input)
 	}
 }
 
