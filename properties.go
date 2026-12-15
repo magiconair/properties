@@ -955,10 +955,12 @@ func encodeIso(s string, special string) string {
 	var v string
 	for pos := 0; pos < len(s); {
 		switch r, w = utf8.DecodeRuneInString(s[pos:]); {
-		case pos == 0 && unicode.IsSpace(r): // escape leading whitespace
+		case pos == 0 && r == ' ':
 			v += escape(r, " ")
-		case r < 1<<8: // single byte rune -> escape special chars only
+		case r < utf8.RuneSelf:
 			v += escape(r, special)
+		case r < 1<<8:
+			v += string([]byte{byte(r)})
 		case r < 1<<16: // two byte rune -> unicode literal
 			v += fmt.Sprintf("\\u%04x", r)
 		default: // more than two bytes per rune -> can't encode
