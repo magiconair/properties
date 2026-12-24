@@ -652,6 +652,7 @@ func (p *Properties) Set(key, value string) (prev string, ok bool, err error) {
 	// to the previous state. Only if all tests are successful
 	// then we add the key to the p.k list.
 	prev, ok = p.Get(key)
+	unexpanded := p.m[key]
 	p.m[key] = value
 
 	// now check for a circular reference
@@ -660,7 +661,7 @@ func (p *Properties) Set(key, value string) (prev string, ok bool, err error) {
 
 		// revert to the previous state
 		if ok {
-			p.m[key] = prev
+			p.m[key] = unexpanded
 		} else {
 			delete(p.m, key)
 		}
