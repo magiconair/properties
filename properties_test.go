@@ -941,6 +941,23 @@ func TestSet(t *testing.T) {
 	}
 }
 
+func TestSetErrorKeepsExpression(t *testing.T) {
+	// A rejected value must not replace the expression with its expanded value.
+	p := mustParse(t, "a=1\nkey=${a}")
+
+	_, _, err := p.Set("key", "${key}")
+	assert.Matches(t, err.Error(), "circular reference")
+
+	_, _, err = p.Set("a", "2")
+	assert.Equal(t, err, nil)
+	assertKeyValues(t, "", p, "a", "2", "key", "2")
+
+	buf := new(bytes.Buffer)
+	_, err = p.Write(buf, UTF8)
+	assert.Equal(t, err, nil)
+	assert.Equal(t, buf.String(), "a = 2\nkey = ${a}\n")
+}
+
 func TestSetValue(t *testing.T) {
 	tests := []interface{}{
 		true, false,
