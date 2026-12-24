@@ -1059,6 +1059,17 @@ func TestFilterFuncRequiresEveryFilter(t *testing.T) {
 	assert.Equal(t, got, map[string]string{"key": "value"})
 }
 
+func TestFilterFuncKeepsInputOrder(t *testing.T) {
+	p := mustParse(t, "b=1\nc=2\nd=3\ne=4\nf=5\ng=6\nh=7\na=8")
+	pp := p.FilterFunc(func(k, v string) bool { return true })
+	assert.Equal(t, pp.Keys(), []string{"b", "c", "d", "e", "f", "g", "h", "a"})
+}
+
+func TestFilterFuncNoFiltersIsEmpty(t *testing.T) {
+	p := mustParse(t, "key=value\nabc=def")
+	assert.Equal(t, p.FilterFunc().Len(), 0)
+}
+
 func TestLoad(t *testing.T) {
 	x := "key=${value}\nvalue=${key}"
 	p := NewProperties()
