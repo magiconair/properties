@@ -1277,3 +1277,29 @@ func mustFilter(p *Properties, err error) *Properties {
 	}
 	return p
 }
+
+func TestStringExpandedValues(t *testing.T) {
+	p := NewProperties()
+	p.MustSet("host", "localhost")
+	p.MustSet("url", "http://${host}:8080")
+	p.MustSet("empty", "")
+	want := "host = localhost\nurl = http://localhost:8080\nempty = \n"
+	if got := p.String(); got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
+func BenchmarkPropertiesString(b *testing.B) {
+	for _, size := range []int{10, 100} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			p := NewProperties()
+			for i := 0; i < size; i++ {
+				p.MustSet(fmt.Sprintf("service.%d.port", i), strconv.Itoa(8000+i))
+			}
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				_ = p.String()
+			}
+		})
+	}
+}
