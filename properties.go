@@ -695,12 +695,15 @@ func (p *Properties) MustSet(key, value string) (prev string, ok bool) {
 
 // String returns a string of all expanded 'key = value' pairs.
 func (p *Properties) String() string {
-	var s string
+	var s strings.Builder
 	for _, key := range p.k {
 		value, _ := p.Get(key)
-		s = fmt.Sprintf("%s%s = %s\n", s, key, value)
+		s.WriteString(key)
+		s.WriteString(" = ")
+		s.WriteString(value)
+		s.WriteByte('\n')
 	}
-	return s
+	return s.String()
 }
 
 // Sort sorts the properties keys in alphabetical order.
